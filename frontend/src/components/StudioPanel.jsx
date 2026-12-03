@@ -1,32 +1,57 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import {
+  getNotesApi,
+  createNoteApi,
+  deleteNoteApi,
+  getStudioArtifactsApi,
+  generateStudioArtifactApi,
+  deleteStudioArtifactApi,
+} from '../api/client';
 
 export default function StudioPanel({
-  _notebookId,
+  notebookId,
   documents = [],
+  selectedDocIds = [],
   collapsed = false,
   onToggleCollapse,
 }) {
   const [showPromo, setShowPromo] = useState(true);
   const [activeModal, setActiveModal] = useState(null);
-  const [notes, setNotes] = useState([
-    { id: 1, title: 'Key Takeaways', content: 'Notes and reflections from the uploaded documents.' }
-  ]);
+  const [generatedArtifact, setGeneratedArtifact] = useState(null);
+  const [generating, setGenerating] = useState(false);
+  const [studioError, setStudioError] = useState(null);
+  const [artifacts, setArtifacts] = useState([]);
+  const [notes, setNotes] = useState([]);
+  const [newNoteTitle, setNewNoteTitle] = useState('');
   const [newNoteContent, setNewNoteContent] = useState('');
   const [showNoteInput, setShowNoteInput] = useState(false);
 
+  useEffect(() => {
+    if (!notebookId) return;
+
+    let cancelled = false;
+    getNotesApi(notebookId)
+      .then((data) => {
+        if (!cancelled) setNotes(data);
+      })
+      .catch((err) => {
+        console.error('Failed to load notes', err);
+      });
+
+    getStudioArtifactsApi(notebookId)
+      .then((data) => {
+        if (!cancelled) setArtifacts(data);
+      })
+      .catch((err) => {
+        console.error('Failed to load studio creations', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [notebookId]);
+
   const studioTools = [
-    {
-      id: 'audio',
-      label: 'Audio Overview',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a8c7fa" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-          <line x1="12" y1="19" x2="12" y2="22" />
-        </svg>
-      ),
-      description: 'Two AI hosts summarize and discuss your sources in an engaging conversation.',
-    },
     {
       id: 'slides',
       label: 'Slide Deck',
@@ -38,17 +63,6 @@ export default function StudioPanel({
         </svg>
       ),
       description: 'Generate presentation slides summarizing the main topics from your sources.',
-    },
-    {
-      id: 'video',
-      label: 'Video Overview',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4ade80" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <polygon points="23 7 16 12 23 17 23 7" />
-          <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-        </svg>
-      ),
-      description: 'Visual video script and storyboard based on your documents.',
     },
     {
       id: 'mindmap',
@@ -125,18 +139,69 @@ export default function StudioPanel({
     },
   ];
 
-  const handleAddNote = () => {
-    if (!newNoteContent.trim()) return;
-    setNotes((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        title: `Note #${prev.length + 1}`,
+  const handleAddNote = async () => {
+    if (!newNoteContent.trim() || !notebookId) return;
+    const title = newNoteTitle.trim() || `Note #${notes.length + 1}`;
+    try {
+      const created = await createNoteApi(notebookId, {
+        title,
         content: newNoteContent.trim(),
-      },
-    ]);
-    setNewNoteContent('');
-    setShowNoteInput(false);
+      });
+      setNotes((prev) => [created, ...prev]);
+      setNewNoteTitle('');
+      setNewNoteContent('');
+      setShowNoteInput(false);
+    } catch (err) {
+      console.error('Failed to save note', err);
+      alert(err.message || 'Failed to save note.');
+    }
+  };
+
+  const handleDeleteNote = async (noteId) => {
+    try {
+      await deleteNoteApi(noteId);
+      setNotes((prev) => prev.filter((n) => n.id !== noteId));
+    } catch (err) {
+      console.error('Failed to delete note', err);
+      alert(err.message || 'Failed to delete note.');
+    }
+  };
+
+  const openToolModal = (tool) => {
+    setActiveModal(tool);
+    setGeneratedArtifact(null);
+    setStudioError(null);
+  };
+
+  const handleGenerateStudio = async () => {
+    if (!notebookId || !activeModal || generating) return;
+    setGenerating(true);
+    setStudioError(null);
+    try {
+      const artifact = await generateStudioArtifactApi(notebookId, activeModal.id, {
+        documentIds: selectedDocIds,
+      });
+      setGeneratedArtifact(artifact);
+      setArtifacts((prev) => [artifact, ...prev]);
+    } catch (err) {
+      setStudioError(err.message || `Failed to generate ${activeModal.label}.`);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleDeleteArtifact = async (artifactId) => {
+    try {
+      await deleteStudioArtifactApi(artifactId);
+      setArtifacts((prev) => prev.filter((a) => a.id !== artifactId));
+      if (generatedArtifact?.id === artifactId) {
+        setGeneratedArtifact(null);
+        setActiveModal(null);
+      }
+    } catch (err) {
+      console.error('Failed to delete studio creation', err);
+      alert(err.message || 'Failed to delete studio creation.');
+    }
   };
 
   if (collapsed) {
@@ -211,22 +276,6 @@ export default function StudioPanel({
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {/* Multilingual Audio Overview Banner (Exact match to screenshot) */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderRadius: '12px',
-            padding: '12px 14px',
-            fontSize: '0.78rem',
-            color: 'var(--text-secondary)',
-            lineHeight: 1.5,
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
-          <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>Create an Audio Overview in: </span>
-          <span>हिन्दी , বাংলা , ગુજરાતી , ಕನ್ನಡ , മലയാളം , मराठी , ਪੰਜਾਬੀ , தமிழ் , తెలుగు</span>
-        </div>
-
         {/* Feature Announcement Card (Exact match to screenshot) */}
         {showPromo && (
           <div
@@ -257,7 +306,7 @@ export default function StudioPanel({
                   backgroundColor: 'rgba(255, 255, 255, 0.12)',
                   border: 'none',
                 }}
-                onClick={() => setActiveModal(studioTools.find((t) => t.id === 'reports'))}
+                onClick={() => openToolModal(studioTools.find((t) => t.id === 'reports'))}
               >
                 Try it
               </button>
@@ -284,7 +333,7 @@ export default function StudioPanel({
             <div
               key={tool.id}
               className="studio-card"
-              onClick={() => setActiveModal(tool)}
+              onClick={() => openToolModal(tool)}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <div style={{ display: 'flex', alignItems: 'center' }}>{tool.icon}</div>
@@ -320,6 +369,76 @@ export default function StudioPanel({
           ))}
         </div>
 
+        {/* Saved Studio Creations */}
+        {artifacts.length > 0 && (
+          <div style={{ marginTop: '10px' }}>
+            <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Studio Creations ({artifacts.length})
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {artifacts.map((art) => (
+                <div
+                  key={art.id}
+                  onClick={() => {
+                    const tool = studioTools.find((t) => t.id === art.tool_id) || {
+                      id: art.tool_id,
+                      label: art.title,
+                      icon: '✨',
+                      description: '',
+                    };
+                    setActiveModal(tool);
+                    setGeneratedArtifact(art);
+                    setStudioError(null);
+                  }}
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                    <div style={{ fontWeight: 600, color: 'var(--accent-blue)' }}>{art.title}</div>
+                    <button
+                      type="button"
+                      title="Delete creation"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteArtifact(art.id);
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--text-secondary)',
+                        cursor: 'pointer',
+                        fontSize: '0.78rem',
+                        padding: '2px 4px',
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div
+                    style={{
+                      color: 'var(--text-secondary)',
+                      lineHeight: 1.4,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                    }}
+                  >
+                    {art.content}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Saved Notes Section */}
         {notes.length > 0 && (
           <div style={{ marginTop: '10px' }}>
@@ -338,10 +457,27 @@ export default function StudioPanel({
                     fontSize: '0.82rem',
                   }}
                 >
-                  <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
-                    {note.title}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {note.title}
+                    </div>
+                    <button
+                      type="button"
+                      title="Delete note"
+                      onClick={() => handleDeleteNote(note.id)}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--text-secondary)',
+                        cursor: 'pointer',
+                        fontSize: '0.78rem',
+                        padding: '2px 4px',
+                      }}
+                    >
+                      ✕
+                    </button>
                   </div>
-                  <div style={{ color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                  <div style={{ color: 'var(--text-secondary)', lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>
                     {note.content}
                   </div>
                 </div>
@@ -360,6 +496,24 @@ export default function StudioPanel({
               border: '1px solid var(--accent-blue)',
             }}
           >
+            <input
+              type="text"
+              placeholder="Note title (optional)..."
+              value={newNoteTitle}
+              onChange={(e) => setNewNoteTitle(e.target.value)}
+              style={{
+                width: '100%',
+                backgroundColor: 'transparent',
+                border: 'none',
+                borderBottom: '1px solid var(--border-subtle)',
+                outline: 'none',
+                color: 'var(--text-primary)',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                paddingBottom: '6px',
+                marginBottom: '8px',
+              }}
+            />
             <textarea
               rows={3}
               placeholder="Write your note or thoughts here..."
@@ -431,7 +585,7 @@ export default function StudioPanel({
 
         {/* Informative text below Add note */}
         <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', lineHeight: 1.35, maxWidth: '280px' }}>
-          Studio creations will be saved here. After adding sources, create an Audio Overview, Study Guide, Mind Map, and more!
+          Studio creations will be saved here. After adding sources, create a Study Guide, Mind Map, and more!
         </div>
       </div>
 
@@ -458,8 +612,9 @@ export default function StudioPanel({
               border: '1px solid var(--border-subtle)',
               borderRadius: '16px',
               padding: '24px',
-              maxWidth: '480px',
+              maxWidth: generatedArtifact ? '680px' : '480px',
               width: '100%',
+              maxHeight: '85vh',
               display: 'flex',
               flexDirection: 'column',
               gap: '16px',
@@ -482,31 +637,68 @@ export default function StudioPanel({
               </button>
             </div>
 
-            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              {activeModal.description}
-            </p>
+            {activeModal.description && (
+              <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                {activeModal.description}
+              </p>
+            )}
 
-            <div
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderRadius: '10px',
-                padding: '12px 14px',
-                fontSize: '0.82rem',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <div style={{ fontWeight: 600, marginBottom: '4px' }}>Active Notebook Sources ({documents.length}):</div>
-              {documents.length > 0 ? (
-                <ul style={{ paddingLeft: '18px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                  {documents.slice(0, 3).map((d) => (
-                    <li key={d.id}>{d.original_filename}</li>
-                  ))}
-                  {documents.length > 3 && <li>+ {documents.length - 3} more</li>}
-                </ul>
-              ) : (
-                <div style={{ color: '#fbbf24' }}>⚠️ Add sources to generate this studio artifact.</div>
-              )}
-            </div>
+            {studioError && (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  borderRadius: '8px',
+                  fontSize: '0.82rem',
+                  color: '#f87171',
+                }}
+              >
+                {studioError}
+              </div>
+            )}
+
+            {generatedArtifact ? (
+              <div
+                style={{
+                  flex: 1,
+                  overflowY: 'auto',
+                  backgroundColor: 'var(--bg-card)',
+                  borderRadius: '12px',
+                  padding: '14px 16px',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: '0.88rem',
+                  lineHeight: 1.65,
+                  color: 'var(--text-primary)',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {generatedArtifact.content}
+              </div>
+            ) : (
+              <div
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  fontSize: '0.82rem',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: '4px' }}>Active Notebook Sources ({documents.length}):</div>
+                {documents.length > 0 ? (
+                  <ul style={{ paddingLeft: '18px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    {documents.slice(0, 3).map((d) => (
+                      <li key={d.id}>{d.original_filename}</li>
+                    ))}
+                    {documents.length > 3 && <li>+ {documents.length - 3} more</li>}
+                  </ul>
+                ) : (
+                  <div style={{ color: '#fbbf24' }}>⚠️ Add sources to generate this studio artifact.</div>
+                )}
+              </div>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
               <button
@@ -517,12 +709,11 @@ export default function StudioPanel({
               </button>
               <button
                 className="nlm-pill-btn-white"
-                onClick={() => {
-                  alert(`Generating ${activeModal.label} from ${documents.length} sources...`);
-                  setActiveModal(null);
-                }}
+                disabled={generating || documents.length === 0}
+                onClick={handleGenerateStudio}
+                style={{ cursor: generating || documents.length === 0 ? 'default' : 'pointer' }}
               >
-                Generate {activeModal.label}
+                {generating ? 'Generating...' : generatedArtifact ? `Regenerate ${activeModal.label}` : `Generate ${activeModal.label}`}
               </button>
             </div>
           </div>

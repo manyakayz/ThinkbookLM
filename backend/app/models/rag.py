@@ -7,6 +7,7 @@ independently. The /chat/rag endpoint is notebook-scoped and always returns
 grounded source references alongside the answer.
 """
 
+from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, Field
 
@@ -111,3 +112,29 @@ class RAGResponse(BaseModel):
     retrieved_count: int = Field(..., description="Number of chunks retrieved from ChromaDB.")
     notebook_id: int
     model: str = Field(..., description="Ollama model that generated the answer.")
+
+
+class PersistedChatMessage(BaseModel):
+    """A persisted chat message stored in PostgreSQL."""
+
+    id: int
+    notebook_id: int
+    user_id: int
+    role: str
+    content: str
+    sources: list[SourceReference] = Field(default_factory=list)
+    grounded: bool = False
+    retrieved_count: int = 0
+    model: Optional[str] = None
+    created_at: datetime
+
+
+class SummarizeRequest(BaseModel):
+    """Body for POST /chat/summarize."""
+
+    notebook_id: int = Field(..., description="Notebook to summarize.")
+    document_ids: list[int] = Field(
+        default_factory=list,
+        description="Optional subset of document IDs. Empty = all completed documents in the notebook.",
+    )
+    temperature: float = Field(default=0.3, ge=0.0, le=1.0)

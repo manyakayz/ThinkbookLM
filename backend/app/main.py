@@ -21,7 +21,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth, chat, documents, health, notebooks, retrieval
+from app.api.routes import auth, chat, documents, health, notebooks, notes, retrieval, studio
 from app.config import get_settings
 from app.core.logging import configure_logging
 
@@ -61,6 +61,10 @@ app.include_router(health.router)
 app.include_router(health.router, prefix="/api")
 app.include_router(notebooks.router)
 app.include_router(notebooks.router, prefix="/api")
+app.include_router(notes.router)
+app.include_router(notes.router, prefix="/api")
+app.include_router(studio.router)
+app.include_router(studio.router, prefix="/api")
 app.include_router(documents.router)
 app.include_router(documents.router, prefix="/api")
 app.include_router(retrieval.router)

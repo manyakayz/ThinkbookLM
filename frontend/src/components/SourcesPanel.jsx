@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import { addWebSourceApi } from '../api/client';
 
 const API_BASE = '/api';
 
@@ -9,6 +10,8 @@ export default function SourcesPanel({
   onToggleDoc,
   onSelectAllDocs,
   onUploadComplete,
+  onDeleteDocument,
+  onReindexDocument,
   collapsed = false,
   onToggleCollapse,
 }) {
@@ -16,6 +19,8 @@ export default function SourcesPanel({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
   const [webSearchQuery, setWebSearchQuery] = useState('');
+  const [webMode, setWebMode] = useState('web');
+  const [webLoading, setWebLoading] = useState(false);
   const [showWebSearchInput, setShowWebSearchInput] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -71,6 +76,29 @@ export default function SourcesPanel({
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleWebSearchSubmit = async (e) => {
+    e.preventDefault();
+    const q = webSearchQuery.trim();
+    if (!q || webLoading) return;
+    if (!notebookId) {
+      alert('Please select or create a notebook first.');
+      return;
+    }
+
+    setWebLoading(true);
+    setUploadError(null);
+    try {
+      const data = await addWebSourceApi(notebookId, { queryOrUrl: q, mode: webMode });
+      setWebSearchQuery('');
+      setShowWebSearchInput(false);
+      if (onUploadComplete) onUploadComplete(data.document);
+    } catch (err) {
+      setUploadError(err.message || 'Failed to add web source.');
+    } finally {
+      setWebLoading(false);
     }
   };
 
@@ -187,38 +215,45 @@ export default function SourcesPanel({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <button
+            type="button"
             className="nlm-pill-btn"
+            onClick={() => {
+              setWebMode('web');
+              setShowWebSearchInput(true);
+            }}
             style={{
               padding: '6px 12px',
               fontSize: '0.78rem',
-              backgroundColor: 'var(--bg-panel-subtle)',
-              border: '1px solid var(--border-subtle)',
+              backgroundColor: webMode === 'web' && showWebSearchInput ? 'rgba(168, 199, 250, 0.16)' : 'var(--bg-panel-subtle)',
+              border: `1px solid ${webMode === 'web' && showWebSearchInput ? 'var(--accent-blue)' : 'var(--border-subtle)'}`,
               gap: '6px',
+              cursor: 'pointer',
             }}
           >
             <span>🌐 Web</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
           </button>
 
           <button
+            type="button"
             className="nlm-pill-btn"
+            onClick={() => {
+              setWebMode('research');
+              setShowWebSearchInput(true);
+            }}
             style={{
               padding: '6px 12px',
               fontSize: '0.78rem',
-              backgroundColor: 'var(--bg-panel-subtle)',
-              border: '1px solid var(--border-subtle)',
+              backgroundColor: webMode === 'research' && showWebSearchInput ? 'rgba(168, 199, 250, 0.16)' : 'var(--bg-panel-subtle)',
+              border: `1px solid ${webMode === 'research' && showWebSearchInput ? 'var(--accent-blue)' : 'var(--border-subtle)'}`,
               gap: '6px',
+              cursor: 'pointer',
             }}
           >
             <span>🔍 Fast Research</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
           </button>
 
           <button
+            type="button"
             onClick={() => setShowWebSearchInput(!showWebSearchInput)}
             style={{
               background: 'var(--bg-panel-subtle)',
@@ -242,14 +277,15 @@ export default function SourcesPanel({
         </div>
 
         {showWebSearchInput && (
-          <div style={{ marginTop: '8px' }}>
+          <form onSubmit={handleWebSearchSubmit} style={{ marginTop: '8px', display: 'flex', gap: '6px' }}>
             <input
               type="text"
-              placeholder="Enter URL or search topic..."
+              placeholder={webMode === 'research' ? 'Research topic (multi-article)...' : 'Enter URL or search topic...'}
               value={webSearchQuery}
               onChange={(e) => setWebSearchQuery(e.target.value)}
+              disabled={webLoading}
               style={{
-                width: '100%',
+                flex: 1,
                 backgroundColor: 'var(--bg-canvas)',
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '8px',
@@ -259,7 +295,15 @@ export default function SourcesPanel({
                 outline: 'none',
               }}
             />
-          </div>
+            <button
+              type="submit"
+              disabled={webLoading || !webSearchQuery.trim()}
+              className="nlm-pill-btn-white"
+              style={{ padding: '6px 12px', fontSize: '0.76rem', cursor: webLoading ? 'default' : 'pointer' }}
+            >
+              {webLoading ? '...' : 'Add'}
+            </button>
+          </form>
         )}
       </div>
 
@@ -441,6 +485,56 @@ export default function SourcesPanel({
                       {!isIndexed && !isFailed && <span style={{ color: '#fcd34d' }}>Processing</span>}
                       {isFailed && <span style={{ color: '#f87171' }}>Failed</span>}
                     </div>
+                  </div>
+
+                  {/* Row actions: Re-index / Delete */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {onReindexDocument && doc.processing_status === 'completed' && !isIndexed && (
+                      <button
+                        type="button"
+                        title="Re-index document"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onReindexDocument(doc.id);
+                        }}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--accent-blue)',
+                          cursor: 'pointer',
+                          padding: '2px 4px',
+                          borderRadius: '4px',
+                          fontSize: '0.85rem',
+                        }}
+                      >
+                        ↻
+                      </button>
+                    )}
+                    {onDeleteDocument && (
+                      <button
+                        type="button"
+                        title="Delete document"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (window.confirm(`Delete "${doc.original_filename}"?`)) {
+                            onDeleteDocument(doc.id);
+                          }
+                        }}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--text-secondary)',
+                          cursor: 'pointer',
+                          padding: '2px 4px',
+                          borderRadius: '4px',
+                          fontSize: '0.8rem',
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.color = '#f87171')}
+                        onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
+                      >
+                        🗑️
+                      </button>
+                    )}
                   </div>
                 </div>
               );

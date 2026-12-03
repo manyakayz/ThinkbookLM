@@ -1,5 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
-import { chatRagApi } from '../api/client';
+import {
+  chatRagApi,
+  getChatHistoryApi,
+  clearChatHistoryApi,
+  summarizeSourcesApi,
+} from '../api/client';
 
 export default function ChatPanel({
   notebookId,
@@ -23,10 +28,34 @@ export default function ChatPanel({
     scrollToBottom();
   }, [messages, loading]);
 
-  // Reset chat thread when switching notebooks to ensure frontend data isolation
+  // Load persisted chat history when notebookId is mounted
   useEffect(() => {
-    setMessages([]);
-    setExpandedSources({});
+    if (!notebookId) return;
+
+    let cancelled = false;
+    getChatHistoryApi(notebookId)
+      .then((rows) => {
+        if (cancelled) return;
+        const mapped = rows.map((r) => ({
+          id: r.id,
+          sender: r.role === 'user' ? 'user' : 'assistant',
+          text: r.role === 'user' ? r.content : undefined,
+          answer: r.role === 'assistant' ? r.content : undefined,
+          sources: r.sources || [],
+          grounded: Boolean(r.grounded),
+          retrievedCount: r.retrieved_count || 0,
+          model: r.model || 'qwen3:1.7b',
+          timestamp: new Date(r.created_at),
+        }));
+        setMessages(mapped);
+      })
+      .catch((err) => {
+        console.error('Failed to load chat history', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [notebookId]);
 
   const toggleSources = (msgId) => {
@@ -100,6 +129,69 @@ export default function ChatPanel({
     }
   };
 
+  const handleSummarize = async () => {
+    if (loading || !notebookId) return;
+    const promptLabel =
+      selectedDocIds.length > 0
+        ? `Summarize ${selectedDocIds.length} selected source(s)`
+        : 'Summarize all notebook sources';
+
+    const userMessage = {
+      id: Date.now(),
+      sender: 'user',
+      text: promptLabel,
+      timestamp: new Date(),
+    };
+
+    setMessages((prev) => [...prev, userMessage]);
+    setLoading(true);
+
+    try {
+      const data = await summarizeSourcesApi({
+        notebookId,
+        documentIds: selectedDocIds,
+        temperature,
+      });
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          sender: 'assistant',
+          answer: data.answer,
+          sources: data.sources || [],
+          grounded: Boolean(data.grounded),
+          retrievedCount: data.retrieved_count || 0,
+          model: data.model || 'qwen3:1.7b',
+          timestamp: new Date(),
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          sender: 'assistant',
+          error: err.message || 'Failed to summarize documents.',
+          timestamp: new Date(),
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleClearChat = async () => {
+    if (!notebookId || loading) return;
+    if (!window.confirm('Clear conversation history for this notebook?')) return;
+    try {
+      await clearChatHistoryApi(notebookId);
+      setMessages([]);
+      setExpandedSources({});
+    } catch (err) {
+      console.error('Failed to clear chat history', err);
+    }
+  };
+
   const activeSourcesCount = selectedDocIds.length > 0 ? selectedDocIds.length : documents.length;
 
   return (
@@ -123,6 +215,42 @@ export default function ChatPanel({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
+          {notebookId && documents.length > 0 && (
+            <button
+              type="button"
+              onClick={handleSummarize}
+              disabled={loading}
+              className="nlm-pill-btn"
+              style={{
+                padding: '4px 10px',
+                fontSize: '0.76rem',
+                backgroundColor: 'rgba(168, 199, 250, 0.1)',
+                border: '1px solid rgba(168, 199, 250, 0.25)',
+                color: 'var(--accent-blue)',
+                cursor: loading ? 'default' : 'pointer',
+              }}
+              title="Summarize selected sources"
+            >
+              ✨ Summarize
+            </button>
+          )}
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearChat}
+              disabled={loading}
+              className="nlm-pill-btn"
+              style={{
+                padding: '4px 10px',
+                fontSize: '0.76rem',
+                color: 'var(--text-secondary)',
+                cursor: loading ? 'default' : 'pointer',
+              }}
+              title="Clear chat history"
+            >
+              Clear
+            </button>
+          )}
           {/* Settings Toggle Button */}
           <button
             onClick={() => setShowSettings(!showSettings)}
@@ -284,7 +412,7 @@ export default function ChatPanel({
                   backgroundColor: 'var(--bg-card)',
                   border: '1px solid var(--border-subtle)',
                 }}
-                onClick={() => handleSend('Summarize the key findings and main ideas from my documents')}
+                onClick={() => handleSummarize()}
               >
                 Summarize the key findings from these documents
               </button>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Navbar from './components/Navbar';
 import SourcesPanel from './components/SourcesPanel';
 import ChatPanel from './components/ChatPanel';
@@ -6,8 +6,14 @@ import StudioPanel from './components/StudioPanel';
 import CreateNotebookModal from './components/CreateNotebookModal';
 import LoginPage from './components/LoginPage';
 import SignupPage from './components/SignupPage';
-import { AuthProvider, useAuth } from './context/AuthContext';
-import { apiFetch } from './api/client';
+import { AuthProvider } from './context/AuthContext';
+import { useAuth } from './context/useAuth';
+import {
+  apiFetch,
+  deleteNotebookApi,
+  deleteDocumentApi,
+  reindexDocumentApi,
+} from './api/client';
 import './index.css';
 
 const API_BASE = '/api';
@@ -23,7 +29,7 @@ function WorkspaceView() {
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   // Fetch all notebooks belonging to the current user
-  const fetchNotebooks = async () => {
+  const fetchNotebooks = useCallback(async () => {
     try {
       const res = await apiFetch(`${API_BASE}/notebooks`);
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -38,19 +44,21 @@ function WorkspaceView() {
     } catch (e) {
       console.error('Failed to fetch notebooks', e);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    // Clear state when user changes to ensure complete data isolation
-    setNotebooks([]);
-    setActiveNotebook(null);
-    setDocuments([]);
-    setSelectedDocIds([]);
-    fetchNotebooks();
-  }, [user?.id]);
+    let cancelled = false;
+    (async () => {
+      if (cancelled) return;
+      await fetchNotebooks();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, fetchNotebooks]);
 
   // Fetch documents when activeNotebook changes
-  const fetchDocuments = async () => {
+  const fetchDocuments = useCallback(async () => {
     if (!activeNotebook) {
       setDocuments([]);
       setSelectedDocIds([]);
@@ -66,11 +74,18 @@ function WorkspaceView() {
     } catch (e) {
       console.error('Failed to fetch documents', e);
     }
-  };
+  }, [activeNotebook]);
 
   useEffect(() => {
-    fetchDocuments();
-  }, [activeNotebook]);
+    let cancelled = false;
+    (async () => {
+      if (cancelled) return;
+      await fetchDocuments();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchDocuments]);
 
   // Handle notebook creation
   const handleCreateNotebook = async (name) => {
@@ -113,6 +128,44 @@ function WorkspaceView() {
     fetchNotebooks();
   };
 
+  const handleDeleteNotebook = async (notebookId) => {
+    try {
+      await deleteNotebookApi(notebookId);
+      setNotebooks((prev) => {
+        const remaining = prev.filter((nb) => nb.id !== notebookId);
+        if (activeNotebook === notebookId) {
+          setActiveNotebook(remaining.length > 0 ? remaining[0].id : null);
+        }
+        return remaining;
+      });
+    } catch (e) {
+      console.error('Failed to delete notebook', e);
+      alert(e.message || 'Failed to delete notebook.');
+    }
+  };
+
+  const handleDeleteDocument = async (docId) => {
+    try {
+      await deleteDocumentApi(docId);
+      setDocuments((prev) => prev.filter((d) => d.id !== docId));
+      setSelectedDocIds((prev) => prev.filter((id) => id !== docId));
+      fetchNotebooks();
+    } catch (e) {
+      console.error('Failed to delete document', e);
+      alert(e.message || 'Failed to delete document.');
+    }
+  };
+
+  const handleReindexDocument = async (docId) => {
+    try {
+      await reindexDocumentApi(docId);
+      await fetchDocuments();
+    } catch (e) {
+      console.error('Failed to re-index document', e);
+      alert(e.message || 'Failed to re-index document.');
+    }
+  };
+
   const gridTemplateColumns = `${sourcesCollapsed ? '56px' : '280px'} 1fr ${
     studioCollapsed ? '56px' : '340px'
   }`;
@@ -123,8 +176,10 @@ function WorkspaceView() {
       <Navbar
         notebooks={notebooks}
         activeNotebook={activeNotebook}
+        documents={documents}
         onSelectNotebook={(id) => setActiveNotebook(id)}
         onCreateNotebook={() => setShowCreateModal(true)}
+        onDeleteNotebook={handleDeleteNotebook}
       />
 
       {/* 3-Column Workspace: Sources, Chat, Studio */}
@@ -143,12 +198,15 @@ function WorkspaceView() {
           onToggleDoc={handleToggleDoc}
           onSelectAllDocs={handleSelectAllDocs}
           onUploadComplete={handleUploadComplete}
+          onDeleteDocument={handleDeleteDocument}
+          onReindexDocument={handleReindexDocument}
           collapsed={sourcesCollapsed}
           onToggleCollapse={() => setSourcesCollapsed(!sourcesCollapsed)}
         />
 
         {/* Middle Column: Chat / Semantic Retrieval Canvas */}
         <ChatPanel
+          key={`chat-${activeNotebook || 'none'}`}
           notebookId={activeNotebook}
           selectedDocIds={selectedDocIds}
           documents={documents}
@@ -156,8 +214,10 @@ function WorkspaceView() {
 
         {/* Right Column: Studio */}
         <StudioPanel
+          key={`studio-${activeNotebook || 'none'}`}
           notebookId={activeNotebook}
           documents={documents}
+          selectedDocIds={selectedDocIds}
           collapsed={studioCollapsed}
           onToggleCollapse={() => setStudioCollapsed(!studioCollapsed)}
         />

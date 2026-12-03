@@ -11,10 +11,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import get_current_user, verify_csrf
 from app.models.chat import ChatMessage, ChatRequest, ChatResponse
-from app.models.rag import RAGRequest, RAGResponse
+from app.models.rag import PersistedChatMessage, RAGRequest, RAGResponse, SummarizeRequest
 from app.models.user import User
+from app.repositories import chat_messages as chat_messages_repo
 from app.repositories import notebooks as notebooks_repo
-from app.services import db, llm, rag as rag_service
+from app.services import db, llm, rag as rag_service, summarize as summarize_service
 from app.services.embedding import EmbeddingModelNotFound, OllamaUnavailable as EmbeddingUnavailable
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,26 @@ async def chat_rag(
             user_id=current_user.id,
             relevance_threshold=request.relevance_threshold,
         )
+        with pool.connection() as conn:
+            chat_messages_repo.create(
+                conn,
+                notebook_id=request.notebook_id,
+                user_id=current_user.id,
+                role="user",
+                content=request.message.strip(),
+            )
+            chat_messages_repo.create(
+                conn,
+                notebook_id=request.notebook_id,
+                user_id=current_user.id,
+                role="assistant",
+                content=response.answer,
+                sources=response.sources,
+                grounded=response.grounded,
+                retrieved_count=response.retrieved_count,
+                model=response.model,
+            )
+            conn.commit()
         return response
     except rag_service.RAGError as exc:
         raise HTTPException(
@@ -130,4 +151,87 @@ async def chat_rag(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unexpected error processing RAG chat request.",
         ) from exc
+
+
+@router.get("/notebooks/{notebook_id}/messages", response_model=list[PersistedChatMessage])
+def get_chat_history(notebook_id: int, current_user: User = Depends(get_current_user)):
+    """Retrieve persisted chat history for a notebook."""
+    pool = db.get_pool()
+    with pool.connection() as conn:
+        if not notebooks_repo.exists(conn, notebook_id, user_id=current_user.id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found.")
+        return chat_messages_repo.list_for_notebook(conn, notebook_id, user_id=current_user.id)
+
+
+@router.delete(
+    "/notebooks/{notebook_id}/messages",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_csrf)],
+)
+def clear_chat_history(notebook_id: int, current_user: User = Depends(get_current_user)):
+    """Clear persisted chat history for a notebook."""
+    pool = db.get_pool()
+    with pool.connection() as conn:
+        if not notebooks_repo.exists(conn, notebook_id, user_id=current_user.id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found.")
+        deleted_count = chat_messages_repo.delete_for_notebook(conn, notebook_id, user_id=current_user.id)
+        conn.commit()
+    return {"deleted": deleted_count, "notebook_id": notebook_id}
+
+
+@router.post("/summarize", response_model=RAGResponse, dependencies=[Depends(verify_csrf)])
+async def summarize_sources(
+    request: SummarizeRequest,
+    current_user: User = Depends(get_current_user),
+) -> RAGResponse:
+    """Summarize selected (or all completed) documents in a notebook."""
+    pool = db.get_pool()
+    with pool.connection() as conn:
+        if not notebooks_repo.exists(conn, request.notebook_id, user_id=current_user.id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notebook not found.")
+
+    try:
+        response = await summarize_service.summarize_notebook(
+            notebook_id=request.notebook_id,
+            document_ids=request.document_ids,
+            user_id=current_user.id,
+            temperature=request.temperature,
+        )
+        prompt_label = (
+            f"Summarize {len(request.document_ids)} selected source(s)"
+            if request.document_ids
+            else "Summarize all notebook sources"
+        )
+        with pool.connection() as conn:
+            chat_messages_repo.create(
+                conn,
+                notebook_id=request.notebook_id,
+                user_id=current_user.id,
+                role="user",
+                content=prompt_label,
+            )
+            chat_messages_repo.create(
+                conn,
+                notebook_id=request.notebook_id,
+                user_id=current_user.id,
+                role="assistant",
+                content=response.answer,
+                sources=response.sources,
+                grounded=response.grounded,
+                retrieved_count=response.retrieved_count,
+                model=response.model,
+            )
+            conn.commit()
+        return response
+    except summarize_service.SummarizeError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except llm.OllamaUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Ollama is not available: {exc}. Start Ollama with `ollama serve`.",
+        ) from exc
+    except llm.LLMModelNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except llm.LLMGenerationError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"LLM generation failed: {exc}") from exc
 

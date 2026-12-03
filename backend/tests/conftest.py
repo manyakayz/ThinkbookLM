@@ -4,9 +4,32 @@ Shared pytest fixtures for ThinkBook LM tests.
 from __future__ import annotations
 
 import math
+import os
 from unittest.mock import MagicMock
 
 import pytest
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolate_pytest_chroma_dir(tmp_path_factory):
+    """Isolate all pytest ChromaDB reads/writes from the live ./data/chroma directory."""
+    from app.config import get_settings
+    import app.services.vector_store as vs
+
+    chroma_dir = str(tmp_path_factory.mktemp("pytest_chroma"))
+    prev_val = os.environ.get("CHROMA_PERSIST_DIR")
+    os.environ["CHROMA_PERSIST_DIR"] = chroma_dir
+    get_settings.cache_clear()
+    vs._client = None
+
+    yield chroma_dir
+
+    vs._client = None
+    if prev_val is None:
+        os.environ.pop("CHROMA_PERSIST_DIR", None)
+    else:
+        os.environ["CHROMA_PERSIST_DIR"] = prev_val
+    get_settings.cache_clear()
 
 
 # ---------------------------------------------------------------------------
