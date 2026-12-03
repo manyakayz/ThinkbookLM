@@ -12,7 +12,8 @@ export default defineConfig({
     // also allows CORS from this dev server directly (see backend/.env.example).
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        // Overridable so the isolated E2E backend (port 8100) can be targeted.
+        target: process.env.VITE_API_PROXY_TARGET || 'http://localhost:8000',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },

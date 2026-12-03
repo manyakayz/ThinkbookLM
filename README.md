@@ -138,6 +138,18 @@ The app will run at `http://localhost:5173`. In development, Vite proxies `/api/
 
 From the `backend/` directory with the virtualenv active:
 
+### Test database isolation (PostgreSQL)
+
+Automated tests never use the development database. Backend tests and the E2E backend use a dedicated database whose name must end in `_test` (default `thinkbook_lm_test`, override with `TEST_POSTGRES_DSN`). `backend/scripts/test_db.py` refuses to run if the test DSN equals the dev DSN or the name does not end in `_test`, creates the test database if missing (`CREATE DATABASE` only, never drops anything) and applies migrations to it. Test uploads and ChromaDB data go to temporary directories.
+
+```bash
+cd backend
+python -m scripts.test_db --check   # validate config only
+python -m pytest                    # uses thinkbook_lm_test automatically
+```
+
+Playwright E2E (`cd frontend && npx playwright test`) starts its own isolated stack (backend :8100 on the test DB, Vite :5174, fake Ollama :11435) and never reuses the dev servers. Set `E2E_PYTHON` to the venv python, or `E2E_REAL_OLLAMA=1` to use real Ollama.
+
 ### 1. Deterministic Automated Tests (Mocked Ollama)
 
 Runs all unit tests, authentication tests, security checks, and deterministic pipeline tests without needing live Ollama models:
