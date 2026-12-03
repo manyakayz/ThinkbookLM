@@ -7,6 +7,8 @@ flashcards, quiz, infographic, data table) strictly from the notebook's
 processed document excerpts and persists them in PostgreSQL.
 """
 
+import json
+import re
 import textwrap
 
 from app.models.chat import ChatMessage
@@ -22,7 +24,9 @@ STUDIO_TOOLS: dict[str, tuple[str, str]] = {
     ),
     "mindmap": (
         "Mind Map",
-        "Create a hierarchical concept mind map in Markdown showing the central theme, main branches, and sub-concepts/relationships strictly from the document excerpts.",
+        "Create a hierarchical concept mind map strictly from the document excerpts. Respond with ONLY a JSON object, no prose and no code fences, in exactly this shape: "
+        '{"title": "central theme", "children": [{"title": "main branch", "children": [{"title": "sub-concept", "children": []}]}]}. '
+        "Use 3-6 main branches, each with 2-4 sub-concepts. Keep every title under 8 words.",
     ),
     "reports": (
         "Research Report",
@@ -30,11 +34,14 @@ STUDIO_TOOLS: dict[str, tuple[str, str]] = {
     ),
     "flashcards": (
         "Flashcards",
-        "Generate 6-10 study flashcards formatted clearly as 'Card N:\\nQ: ...\\nA: ...' covering key definitions, concepts, and facts strictly from the document excerpts.",
+        "Generate 6-10 study flashcards covering key definitions, concepts, and facts strictly from the document excerpts. Respond with ONLY a JSON object, no prose and no code fences, in exactly this shape: "
+        '{"cards": [{"front": "question or term", "back": "answer or definition"}]}.',
     ),
     "quiz": (
         "Quiz",
-        "Generate a 5-question multiple-choice quiz (options A, B, C, D) with an Answer Key and brief explanations at the bottom, based strictly on the document excerpts.",
+        "Generate a 5-question multiple-choice quiz based strictly on the document excerpts. Respond with ONLY a JSON object, no prose and no code fences, in exactly this shape: "
+        '{"questions": [{"question": "...", "options": ["option 1", "option 2", "option 3", "option 4"], "answer_index": 0, "explanation": "why the correct option is right"}]}. '
+        "Each question has exactly 4 options (without A/B/C/D prefixes) and answer_index is the 0-based index of the correct option.",
     ),
     "infographic": (
         "Infographic",
@@ -55,6 +62,34 @@ Rules:
 2. Do not invent facts, numbers, or claims that are not in the excerpts.
 3. Follow the requested artifact format cleanly and concisely.
 """)
+
+
+STRUCTURED_TOOLS = {"flashcards", "quiz", "mindmap"}
+
+
+def normalize_structured_content(tool_id: str, text: str) -> str:
+    """For flashcards/quiz/mindmap, return canonical JSON when the model produced
+    parseable JSON (also when wrapped in code fences or prose). Otherwise return the
+    text unchanged; the frontend has text-format fallbacks for that case."""
+    if tool_id not in STRUCTURED_TOOLS:
+        return text
+    candidate = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", candidate, re.DOTALL | re.IGNORECASE)
+    if fence:
+        candidate = fence.group(1).strip()
+    data = None
+    for attempt in (candidate, candidate[candidate.find("{"): candidate.rfind("}") + 1]):
+        try:
+            data = json.loads(attempt)
+            break
+        except (ValueError, TypeError):
+            continue
+    if not isinstance(data, dict):
+        return text
+    key = {"flashcards": "cards", "quiz": "questions", "mindmap": "children"}[tool_id]
+    if not data.get(key):
+        return text
+    return json.dumps(data, ensure_ascii=False)
 
 
 class StudioError(Exception):
@@ -103,7 +138,7 @@ async def generate_artifact(
             user_id=user_id,
             tool_id=tool_id,
             title=tool_title,
-            content=llm_response.response,
+            content=normalize_structured_content(tool_id, llm_response.response),
             model=llm_response.model,
         )
         conn.commit()

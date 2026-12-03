@@ -5,6 +5,7 @@ import {
   clearChatHistoryApi,
   summarizeSourcesApi,
 } from '../api/client';
+import MarkdownViewer from './studio/MarkdownViewer';
 
 export default function ChatPanel({
   notebookId,
@@ -529,11 +530,10 @@ export default function ChatPanel({
                             fontSize: '0.94rem',
                             lineHeight: 1.65,
                             color: 'var(--text-primary)',
-                            whiteSpace: 'pre-wrap',
                             wordBreak: 'break-word',
                           }}
                         >
-                          {m.answer}
+                          <MarkdownViewer content={m.answer || ''} />
                         </div>
 
                         {/* Verified Sources / Citations Block */}

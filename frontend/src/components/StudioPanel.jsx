@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   getNotesApi,
   createNoteApi,
@@ -7,6 +8,9 @@ import {
   generateStudioArtifactApi,
   deleteStudioArtifactApi,
 } from '../api/client';
+import MarkdownViewer from './studio/MarkdownViewer';
+import ArtifactViewer from './studio/ArtifactViewer';
+import { summarizeArtifact } from './studio/parsers';
 
 export default function StudioPanel({
   notebookId,
@@ -431,7 +435,7 @@ export default function StudioPanel({
                       WebkitBoxOrient: 'vertical',
                     }}
                   >
-                    {art.content}
+                    {summarizeArtifact(art)}
                   </div>
                 </div>
               ))}
@@ -477,8 +481,8 @@ export default function StudioPanel({
                       ✕
                     </button>
                   </div>
-                  <div style={{ color: 'var(--text-secondary)', lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>
-                    {note.content}
+                  <div style={{ color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                    <MarkdownViewer content={note.content} />
                   </div>
                 </div>
               ))}
@@ -590,7 +594,7 @@ export default function StudioPanel({
       </div>
 
       {/* Modal Preview for Selected Studio Tool */}
-      {activeModal && (
+      {activeModal && createPortal(
         <div
           style={{
             position: 'fixed',
@@ -612,7 +616,7 @@ export default function StudioPanel({
               border: '1px solid var(--border-subtle)',
               borderRadius: '16px',
               padding: '24px',
-              maxWidth: generatedArtifact ? '680px' : '480px',
+              maxWidth: generatedArtifact ? (['mindmap'].includes(generatedArtifact.tool_id) ? '900px' : '720px') : '480px',
               width: '100%',
               maxHeight: '85vh',
               display: 'flex',
@@ -670,11 +674,10 @@ export default function StudioPanel({
                   fontSize: '0.88rem',
                   lineHeight: 1.65,
                   color: 'var(--text-primary)',
-                  whiteSpace: 'pre-wrap',
                   wordBreak: 'break-word',
                 }}
               >
-                {generatedArtifact.content}
+                <ArtifactViewer artifact={generatedArtifact} />
               </div>
             ) : (
               <div
@@ -718,7 +721,7 @@ export default function StudioPanel({
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
     </aside>
   );
 }

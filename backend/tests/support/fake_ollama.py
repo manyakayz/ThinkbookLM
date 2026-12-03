@@ -79,10 +79,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/chat":
             msgs = payload.get("messages", [])
             last = msgs[-1]["content"] if msgs else ""
-            if "Task (" in last:
+            if "Task (Flashcards)" in last:
+                content = json.dumps({"cards": [{"front": "What is photosynthesis?", "back": "Plants converting sunlight, water and carbon dioxide into glucose and oxygen."}, {"front": "Where does it happen?", "back": "Inside chloroplasts."}]})
+            elif "Task (Quiz)" in last:
+                content = json.dumps({"questions": [{"question": "What do plants produce during photosynthesis?", "options": ["Glucose and oxygen", "Only nitrogen", "Methane", "Salt"], "answer_index": 0, "explanation": "Photosynthesis makes glucose and oxygen."}, {"question": "Where does photosynthesis occur?", "options": ["Nucleus", "Chloroplasts", "Ribosomes", "Vacuole"], "answer_index": 1, "explanation": "Chloroplasts hold the chlorophyll."}]})
+            elif "Task (Mind Map)" in last:
+                content = json.dumps({"title": "Photosynthesis", "children": [{"title": "Inputs", "children": [{"title": "Sunlight", "children": []}, {"title": "Water", "children": []}]}, {"title": "Outputs", "children": [{"title": "Glucose", "children": []}, {"title": "Oxygen", "children": []}]}]})
+            elif "Task (" in last:
                 content = "Q: What is photosynthesis?\nA: Plants converting sunlight, water and carbon dioxide into glucose and oxygen."
             else:
-                content = "Based on your documents, photosynthesis converts sunlight, water and carbon dioxide into glucose and oxygen."
+                content = "Based on your documents, photosynthesis converts sunlight, water and carbon dioxide into glucose and oxygen.\n\n## Summary\n\n- **Inputs:** sunlight, water, carbon dioxide\n- **Outputs:** glucose and oxygen"
             return self._send(200, {"model": payload.get("model", "fake"), "message": {"role": "assistant", "content": content}, "done": True, "eval_count": 12})
         self._send(404, {"error": "not found"})
 
