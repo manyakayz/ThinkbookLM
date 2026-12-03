@@ -85,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
                 content = json.dumps({"questions": [{"question": "What do plants produce during photosynthesis?", "options": ["Glucose and oxygen", "Only nitrogen", "Methane", "Salt"], "answer_index": 0, "explanation": "Photosynthesis makes glucose and oxygen."}, {"question": "Where does photosynthesis occur?", "options": ["Nucleus", "Chloroplasts", "Ribosomes", "Vacuole"], "answer_index": 1, "explanation": "Chloroplasts hold the chlorophyll."}]})
             elif "Task (Mind Map)" in last:
                 content = json.dumps({"title": "Photosynthesis", "children": [{"title": "Inputs", "children": [{"title": "Sunlight", "children": []}, {"title": "Water", "children": []}]}, {"title": "Outputs", "children": [{"title": "Glucose", "children": []}, {"title": "Oxygen", "children": []}]}]})
+            elif "Task (Data Table)" in last:
+                content = json.dumps({"tables": [{"title": "Photosynthesis inputs and outputs", "columns": ["Item", "Role", "Amount"], "rows": [["Sunlight", "Input", "12"], ["Water", "Input", "6"], ["Glucose", "Output", "1"], ["Oxygen", "Output", "6"]]}]})
             elif "Task (" in last:
                 content = "Q: What is photosynthesis?\nA: Plants converting sunlight, water and carbon dioxide into glucose and oxygen."
             else:

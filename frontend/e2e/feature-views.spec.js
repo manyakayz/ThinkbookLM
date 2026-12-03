@@ -100,4 +100,20 @@ test.describe('Rendered LLM output', () => {
     await map.getByRole('button', { name: 'Expand all' }).click();
     await expect(map.getByTestId('mindmap-node')).toHaveCount(7);
   });
+  test('data table renders as a sortable, filterable table', async ({ page }) => {
+    await setup(page);
+    await generate(page, 'Data Table', 'Data Table');
+    const view = page.getByTestId('datatable-view');
+    await expect(view.locator('table')).toBeVisible();
+    await expect(view).not.toContainText('"tables"');
+    await expect(view.locator('tbody tr')).toHaveCount(4);
+    await view.getByRole('button', { name: /^Amount/ }).click();
+    await expect(view.locator('tbody tr').first()).toContainText('Glucose');
+    await view.getByRole('button', { name: /^Amount/ }).click();
+    await expect(view.locator('tbody tr').first()).toContainText('Sunlight');
+    await view.getByLabel('Filter rows').fill('output');
+    await expect(view.locator('tbody tr')).toHaveCount(2);
+    await expect(view).toContainText('2 of 4 rows');
+    await expect(view.getByRole('button', { name: 'Download CSV' })).toBeVisible();
+  });
 });

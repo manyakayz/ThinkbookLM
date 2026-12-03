@@ -196,6 +196,77 @@ export function parseSlides(content) {
   });
 }
 
+// ---------- Data table ----------
+// Returns [{ title, columns: string[], rows: string[][] }] or null.
+function normalizeTable(t) {
+  if (!t || typeof t !== 'object') return null;
+  let columns = Array.isArray(t.columns || t.headers) ? (t.columns || t.headers).map(clean) : null;
+  let rows = Array.isArray(t.rows || t.data) ? t.rows || t.data : null;
+  if (!rows || !rows.length) return null;
+  if (!columns) {
+    const first = rows[0];
+    if (first && !Array.isArray(first) && typeof first === 'object') columns = Object.keys(first);
+    else return null;
+  }
+  if (!columns.length) return null;
+  const out = rows
+    .map((r) => {
+      const cells = Array.isArray(r) ? r : columns.map((c) => (r && typeof r === 'object' ? r[c] : ''));
+      return columns.map((_, i) => clean(typeof cells[i] === 'object' && cells[i] !== null ? JSON.stringify(cells[i]) : cells[i]));
+    })
+    .filter((r) => r.some(Boolean));
+  if (!out.length) return null;
+  return { title: clean(t.title || t.name), columns, rows: out };
+}
+
+const splitRow = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => clean(c));
+
+export function parseDataTable(content) {
+  const json = extractJson(content);
+  const raw = json && (json.tables || (json.columns ? [json] : null));
+  if (Array.isArray(raw)) {
+    const tables = raw.map(normalizeTable).filter(Boolean);
+    if (tables.length) return tables;
+  }
+  // Legacy: Markdown pipe tables, with the nearest heading or bold line as title.
+  const lines = stripThink(content).split('\n');
+  const tables = [];
+  let title = '';
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      const columns = splitRow(line);
+      const rows = [];
+      let j = i + 2;
+      while (j < lines.length && lines[j].includes('|') && lines[j].trim()) {
+        const cells = splitRow(lines[j]);
+        rows.push(columns.map((_, k) => cells[k] ?? ''));
+        j++;
+      }
+      if (rows.length) tables.push({ title, columns, rows });
+      title = '';
+      i = j - 1;
+    } else if (line.trim()) {
+      title = clean(line.replace(/^#+\s*/, '')).replace(/:$/, '');
+    }
+  }
+  return tables.length ? tables : null;
+}
+
+// Quoted CSV for the Download button.
+export function tableToCsv(table) {
+  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  return [table.columns, ...table.rows].map((r) => r.map(q).join(',')).join('\r\n');
+}
+
+// Numbers sort numerically, everything else as text.
+export function compareCells(a, b) {
+  const na = Number(String(a).replace(/[,%$\s]/g, ''));
+  const nb = Number(String(b).replace(/[,%$\s]/g, ''));
+  if (a !== '' && b !== '' && !Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
 // One-line description for lists of saved creations.
 export function summarizeArtifact(art) {
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -208,6 +279,12 @@ export function summarizeArtifact(art) {
   } else if (art.tool_id === 'mindmap') {
     const m = parseMindmap(art.content);
     if (m) return `${m.title} · ${plural(m.children.length, 'branch')}`;
+  } else if (art.tool_id === 'datatable') {
+    const t = parseDataTable(art.content);
+    if (t) {
+      const rows = t.reduce((n, x) => n + x.rows.length, 0);
+      return `${plural(t.length, 'table')} · ${plural(rows, 'row')}`;
+    }
   }
   return clean(art.content).replace(/[#>`|]/g, '').slice(0, 160);
 }

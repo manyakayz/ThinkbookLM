@@ -258,3 +258,17 @@ button:active {
 .slide-card { padding: 18px 20px; min-height: 220px; border-radius: 14px; border: 1px solid var(--border-subtle); background: linear-gradient(135deg, rgba(252,211,77,0.08), rgba(30,41,59,0.8)); }
 .slide-card h3 { margin: 0 0 10px; font-size: 1.15rem; color: var(--text-primary); }
 .fc-toolbar button, .fc-actions button { white-space: nowrap; flex-shrink: 0; }
+
+.dt-section { display: flex; flex-direction: column; gap: 8px; }
+.dt-title { color: var(--text-primary); font-size: 0.95rem; }
+.dt-controls { display: flex; gap: 10px; align-items: center; }
+.dt-search { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 0.85rem; }
+.dt-scroll { overflow: auto; max-height: 55vh; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-card); }
+.dt-table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+.dt-table th { position: sticky; top: 0; background: #1e293b; text-align: left; cursor: pointer; user-select: none; border-bottom: 1px solid var(--border-subtle); padding: 0; z-index: 1; }
+.dt-th { all: unset; display: block; box-sizing: border-box; width: 100%; padding: 9px 12px; font-weight: 700; color: var(--text-primary); cursor: pointer; white-space: nowrap; }
+.dt-arrow { color: #38bdf8; }
+.dt-table td { padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); color: var(--text-primary); vertical-align: top; }
+.dt-table tbody tr:nth-child(even) { background: rgba(255,255,255,0.03); }
+.dt-table tbody tr:hover { background: rgba(56,189,248,0.08); }
+.dt-empty { text-align: center; color: var(--text-secondary) !important; }

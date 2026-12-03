@@ -27,3 +27,10 @@ def test_other_tools_untouched():
 def test_mindmap_json():
     raw = '{"title": "T", "children": [{"title": "A", "children": []}]}'
     assert json.loads(normalize_structured_content("mindmap", raw))["title"] == "T"
+
+
+def test_datatable_json():
+    raw = '```json\n{"tables": [{"title": "T", "columns": ["a"], "rows": [["1"]]}]}\n```'
+    assert json.loads(normalize_structured_content("datatable", raw))["tables"][0]["title"] == "T"
+    md = "| a | b |\n|---|---|\n| 1 | 2 |"
+    assert normalize_structured_content("datatable", md) == md

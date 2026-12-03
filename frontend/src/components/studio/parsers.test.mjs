@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFlashcards, parseQuiz, parseMindmap, parseSlides } from './parsers.js';
+import { parseFlashcards, parseQuiz, parseMindmap, parseSlides, parseDataTable, tableToCsv, compareCells } from './parsers.js';
 
 test('flashcards: JSON, fenced JSON and legacy text', () => {
   assert.equal(parseFlashcards('{"cards":[{"front":"a","back":"b"}]}').length, 1);
@@ -41,4 +41,22 @@ test('slides: splits on Slide N headings', () => {
   assert.equal(s.length, 2);
   assert.equal(s[0].title, 'Intro');
   assert.equal(parseSlides('no slides here'), null);
+});
+
+test('datatable: JSON, object rows and legacy markdown tables', () => {
+  const j = parseDataTable('```json\n{"tables":[{"title":"T","columns":["a","b"],"rows":[["1","x"],["2","y"]]}]}\n```');
+  assert.equal(j.length, 1);
+  assert.equal(j[0].rows[1][1], 'y');
+  const o = parseDataTable('{"tables":[{"columns":["n","v"],"rows":[{"n":"p","v":3}]}]}');
+  assert.equal(o[0].rows[0][1], '3');
+  const md = '### Metrics\n\n| Name | Value |\n|---|---|\n| **Alpha** | 10 |\n| Beta | 2 |\n\nNotes\n\n| X | Y |\n| :-- | --: |\n| 1 | 2 |';
+  const t = parseDataTable(md);
+  assert.equal(t.length, 2);
+  assert.equal(t[0].title, 'Metrics');
+  assert.equal(t[0].rows[0][0], 'Alpha');
+  assert.equal(t[1].title, 'Notes');
+  assert.equal(parseDataTable('no tables here'), null);
+  assert.equal(tableToCsv({ columns: ['a'], rows: [['x"y']] }), '"a"\r\n"x""y"');
+  assert.ok(compareCells('2', '10') < 0);
+  assert.ok(compareCells('apple', 'Banana') < 0);
 });

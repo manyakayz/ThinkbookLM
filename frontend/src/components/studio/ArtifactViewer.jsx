@@ -3,7 +3,8 @@ import FlashcardsView from './FlashcardsView';
 import QuizView from './QuizView';
 import MindMapView from './MindMapView';
 import SlidesView from './SlidesView';
-import { parseFlashcards, parseQuiz, parseMindmap, parseSlides } from './parsers';
+import DataTableView from './DataTableView';
+import { parseFlashcards, parseQuiz, parseMindmap, parseSlides, parseDataTable } from './parsers';
 
 // Picks the right component for a studio artifact. Anything that cannot be
 // parsed into the structured form falls back to formatted Markdown.
@@ -21,6 +22,9 @@ export default function ArtifactViewer({ artifact }) {
   } else if (tool === 'slides') {
     const slides = parseSlides(content);
     if (slides) return <SlidesView key={artifact.id} slides={slides} />;
+  } else if (tool === 'datatable') {
+    const tables = parseDataTable(content);
+    if (tables) return <DataTableView key={artifact.id} tables={tables} />;
   }
   return <MarkdownViewer content={content} />;
 }

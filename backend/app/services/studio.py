@@ -49,7 +49,9 @@ STUDIO_TOOLS: dict[str, tuple[str, str]] = {
     ),
     "datatable": (
         "Data Table",
-        "Extract key metrics, dates, entities, and comparisons into one or more clean Markdown tables strictly from the document excerpts.",
+        "Extract key metrics, dates, entities, and comparisons into one or more clean tables strictly from the document excerpts. Respond with ONLY a JSON object, no prose and no code fences, in exactly this shape: "
+        '{"tables": [{"title": "what the table shows", "columns": ["Column 1", "Column 2"], "rows": [["value", "value"]]}]}. '
+        "Every row must have exactly one string value per column. Use 1-3 tables.",
     ),
 }
 
@@ -64,7 +66,7 @@ Rules:
 """)
 
 
-STRUCTURED_TOOLS = {"flashcards", "quiz", "mindmap"}
+STRUCTURED_TOOLS = {"flashcards", "quiz", "mindmap", "datatable"}
 
 
 def normalize_structured_content(tool_id: str, text: str) -> str:
@@ -86,7 +88,7 @@ def normalize_structured_content(tool_id: str, text: str) -> str:
             continue
     if not isinstance(data, dict):
         return text
-    key = {"flashcards": "cards", "quiz": "questions", "mindmap": "children"}[tool_id]
+    key = {"flashcards": "cards", "quiz": "questions", "mindmap": "children", "datatable": "tables"}[tool_id]
     if not data.get(key):
         return text
     return json.dumps(data, ensure_ascii=False)
